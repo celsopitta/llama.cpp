@@ -1588,14 +1588,39 @@ json convert_anthropic_to_oai(const json & body) {
         if (tools.is_array()) {
             json oai_tools = json::array();
             for (const auto & tool : tools) {
-                oai_tools.push_back({
-                    {"type", "function"},
-                    {"function", {
-                        {"name", json_value(tool, "name", std::string())},
-                        {"description", json_value(tool, "description", std::string())},
-                        {"parameters", tool.contains("input_schema") ? tool.at("input_schema") : json::object()}
-                    }}
-                });
+                std::string tool_type = json_value(tool, "type", std::string());
+
+                // Anthropic built-in tool types have no input_schema or description in the wire
+                // format (they are implicit/server-side). Inject their known schemas so the model
+                // can generate properly structured tool calls.
+                if (tool_type == "web_search_20250305") {
+                    oai_tools.push_back({
+                        {"type", "function"},
+                        {"function", {
+                            {"name", json_value(tool, "name", std::string("web_search"))},
+                            {"description", "Search the web for real-time information"},
+                            {"parameters", {
+                                {"type", "object"},
+                                {"properties", {
+                                    {"query", {
+                                        {"type", "string"},
+                                        {"description", "The search query"}
+                                    }}
+                                }},
+                                {"required", json::array({"query"})}
+                            }}
+                        }}
+                    });
+                } else {
+                    oai_tools.push_back({
+                        {"type", "function"},
+                        {"function", {
+                            {"name", json_value(tool, "name", std::string())},
+                            {"description", json_value(tool, "description", std::string())},
+                            {"parameters", tool.contains("input_schema") ? tool.at("input_schema") : json::object()}
+                        }}
+                    });
+                }
             }
             oai_body["tools"] = oai_tools;
         }
